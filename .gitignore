@@ -1,4 +1,5 @@
-builds/
+builds/*
+!builds/ruined-church.tap
 src/gen/
 __pycache__/
 *.lst
