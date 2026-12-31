@@ -2,7 +2,7 @@
 
 film.py output.raw [step [first count]]
     Every step-th picture of a crossing, or `count` of them from `first`.
-The environment variables CHURCH_GLASS and CHURCH_RUIN choose the look.
+The environment variable CHURCH_RUIN chooses the damage to the stone.
 """
 import sys
 from pathlib import Path

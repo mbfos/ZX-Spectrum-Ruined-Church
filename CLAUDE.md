@@ -75,6 +75,8 @@
 
 - No cyan glass, no white light, no dither
 
+- The glass is plain leaded work with diamonds. No religious symbols anywhere
+
 
 
 ## Testing rules

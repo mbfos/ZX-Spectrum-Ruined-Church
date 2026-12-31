@@ -8,9 +8,10 @@ the sun.
 
 **This is the Part 1 proof.** The sun, the slide and the stretch all work, and
 the scene is the one from the mock-up. The timing is settled: about 20 seconds
-for a crossing, and one second behind the wall. The design of the glass and the
-damage to the stone are still to be chosen. `mock_ups.ps1` films the choices from
-the Python model as `builds/glass.gif` and `builds/ruin.gif`.
+for a crossing, and one second behind the wall. So is the glass: the leaded
+design of the mock-up, with its diamonds. The damage to the stone is still to be
+chosen. `mock_ups.ps1` films the choices from the Python model as
+`builds/ruin.gif`.
 
 ## Build it
 

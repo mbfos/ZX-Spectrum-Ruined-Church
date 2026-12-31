@@ -13,8 +13,7 @@ import numpy as np
 
 import glass
 
-# the mock-ups set these; the demo uses what stands here
-GLASS = os.environ.get('CHURCH_GLASS', 'current')
+# the mock-ups set this; the demo uses what stands here
 RUIN = os.environ.get('CHURCH_RUIN', 'none')
 SKY = 16                                # screen line = row + SKY
 HORIZON, FOOT = 72, 112                 # eye level, and the wall's foot
@@ -43,7 +42,7 @@ def light_passes(s, y):
         (lift > 1) | (np.hypot(s + HALF, (1 - lift) * 1.732 * HALF)
                       < 2 * HALF))
     band = band_of(y)
-    lead = glass.DESIGNS[GLASS](s, y, band)
+    lead = glass.leadwork(s, y, band)
     for edge in EDGES:
         lead |= np.abs(y - edge) < 1.1
     return inside & ~lead

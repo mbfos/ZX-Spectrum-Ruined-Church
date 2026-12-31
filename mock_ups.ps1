@@ -1,7 +1,6 @@
-# Film the choices of glass and of damage to the stone, from the Python model.
+# Film the choices of damage to the stone, from the Python model.
 # Usage: powershell -ExecutionPolicy Bypass -File mock_ups.ps1
-# It writes builds/glass.gif, glass.png, ruin.gif and ruin.png. The demo
-# itself does not change.
+# It writes builds/ruin.gif and ruin.png. The demo itself does not change.
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 $python = "$env:LOCALAPPDATA\Programs\Python\Python312\python.exe"  # NumPy
@@ -19,22 +18,14 @@ function Start-One($program, $arguments) {
     $job
 }
 
-$jobs = foreach ($glass in 'current', 'roses', 'saints', 'patterns') {
-    $env:CHURCH_GLASS = $glass
-    Start-One $python "tools/church/film.py builds/glass_$glass.raw 2"
-}
-$env:CHURCH_GLASS = $null
-$jobs += foreach ($ruin in 'cracked', 'broken') {
+$jobs = foreach ($ruin in 'none', 'cracked', 'broken') {
     $env:CHURCH_RUIN = $ruin
     Start-One $python "tools/church/film.py builds/ruin_$ruin.raw 2"
 }
 $env:CHURCH_RUIN = $null
 Wait-All $jobs
-$glass = 'Current builds/glass_current.raw Roses builds/glass_roses.raw ' +
-    'Saints builds/glass_saints.raw Patterns builds/glass_patterns.raw'
-$ruin = '"As it is" builds/glass_current.raw Cracked builds/ruin_cracked.raw ' +
+$films = '"As it is" builds/ruin_none.raw Cracked builds/ruin_cracked.raw ' +
     'Broken builds/ruin_broken.raw'
 Wait-All @(
-    Start-One $imagePython "tools/harness/images.py choices builds/glass.gif builds/glass.png 2 $glass"
-    Start-One $imagePython "tools/harness/images.py choices builds/ruin.gif builds/ruin.png 3 $ruin")
-Write-Host 'Made builds/glass.gif and builds/ruin.gif'
+    Start-One $imagePython "tools/harness/images.py choices builds/ruin.gif builds/ruin.png 3 $films")
+Write-Host 'Made builds/ruin.gif'
