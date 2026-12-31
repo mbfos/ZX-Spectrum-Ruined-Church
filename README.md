@@ -6,12 +6,8 @@ falls through five stained-glass windows and throws their colours across the
 dark floor: long when the sun is low, short at noon, always pointing away from
 the sun.
 
-**This is the Part 1 proof.** The sun, the slide and the stretch all work, and
-the scene is the one from the mock-up. The timing is settled: about 20 seconds
-for a crossing, and one second behind the wall. So is the glass: the leaded
-design of the mock-up, with its diamonds. The damage to the stone is still to be
-chosen. `mock_ups.ps1` films the choices from the Python model as
-`builds/ruin.gif`.
+The glass is plain leaded work with diamonds. The stone is cracked and chipped,
+away from the glass and the sun's path.
 
 ## Build it
 
@@ -122,8 +118,8 @@ the next one. With this timing no row waits longer than 40 ms.
 
 ## Tests
 
-- `tools/church/test_model.py` checks the model against the mock-up and the
-  colour rules.
+- `tools/church/test_model.py` checks the model against the colour rules and
+  the mock-up. Only 308 pixels of damaged stone differ in the still scene.
 - `tools/harness/test_beam.py` checks the TV recorder on 3,840 simple cases
   whose answers are worked out separately.
 - `tools/harness/test_church.py` compares every TV frame with the model.

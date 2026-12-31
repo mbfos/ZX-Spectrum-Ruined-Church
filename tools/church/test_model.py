@@ -56,8 +56,12 @@ def main():
     """Run one crossing and report."""
     frames = np.fromfile(sys.argv[1], np.uint8).reshape(-1, 240, 320)
     mock_up = frames[:, 24:216, 32:288]
-    if (mock_up[0] != model.EMPTY).any():
-        sys.exit('FAIL: the scene is not the one in the mock-up')
+    # only grey stone may differ, never in a cell with sky or glass in it
+    differs = mock_up[0] != model.EMPTY
+    stony = np.isin(scene.cells(mock_up[0]), (0, scene.STONE)).all((2, 3))
+    stony[(scene.FOOT + scene.SKY) // 8:] = False       # the paving
+    if (differs & ~scene.spread(stony)).any():
+        sys.exit('FAIL: more than the stone differs from the mock-up')
     # neighbouring panes must differ, side by side and up and down
     if ((scene.COLOURS[1:] == scene.COLOURS[:-1]).any()
             or (scene.COLOURS[:, 1:] == scene.COLOURS[:, :-1]).any()):
@@ -99,7 +103,8 @@ def main():
     print(f'PASS model: {model.PERIOD} pictures, {model.MOVES} with the sun '
           f'moving from x = {model.FIRST_X / 256:.1f} to '
           f'{model.LAST_X / 256:.1f}')
-    print(f'  same scene as the mock-up; on the lit floor '
+    print(f'  same scene as the mock-up but for {differs.sum()} pixels of '
+          f'damaged stone; on the lit floor '
           f'{100 * np.mean(unlike):.1f}% of the pixels differ (edges), and '
           f'{clash} lit pixels have another colour than there')
     print(f'  light that had to go black: {dropped} of {lit} pixels')
