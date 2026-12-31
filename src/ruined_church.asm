@@ -773,12 +773,13 @@ Place_Child:
         POP     AF
         CALL    C, Negate
         LD      (Shadow_Step), DE
-        SRA     D                       ; back by half a row
+        LD      HL, (Feet_X)            ; the middle of the first lit row is
+        ADD     HL, DE                  ; 2.5 rows below the feet; the last
+        SRA     D                       ; of them is added in Cast_Row
         RR      E
-        LD      HL, (Feet_X)
-        OR      A
-        SBC     HL, DE
-        LD      (Shadow_X), HL
+        ADD     HL, DE
+        LD      (Cast_X + 1), HL
+        ASSERT  FEET_ABOVE == 2
 
         ; floor rows count in 256ths of 20 / reach how high a part of the
         ; child they see: have 0 to 4 of those ready, 3 bytes apart
@@ -787,6 +788,14 @@ Place_Child:
         LD      D, 0
         LD      HL, G_BASE
         ADD     HL, DE
+        LD      D, H                    ; 3/4 of it: the shadow is drawn
+        LD      E, L                    ; a third longer than it should be
+        ADD     HL, HL
+        ADD     HL, DE
+        SRL     H
+        RR      L
+        SRL     H
+        RR      L
         EX      DE, HL
         LD      HL, 0
         LD      IX, Units
@@ -901,9 +910,7 @@ Shades_Chosen:
         PUSH    HL
         LD      HL, Shadow_Notes
         LD      (Note_Shadow + 1), HL
-        LD      HL, (Feet_X)
-        LD      (Cast_X + 1), HL
-        LD      HL, 0                   ; feet do not lean
+        LD      HL, (Shadow_Step)
         LD      (Cast_Lean + 1), HL
         LD      A, (Pose_At)
         LD      (Cast_Pose + 1), A
@@ -913,25 +920,13 @@ Shades_Chosen:
         XOR     A
         LD      (Shaded_Rows), A
 
-Cast_Feet:                              ; rows above the lowest: the child's
-        LD      B, A                    ; own feet, 3 to 0 rows up
-        LD      A, FEET_ROWS
-        SUB     B
-        SRL     A
-        JR      Cast_Level
-Cast_Beyond:                            ; the first row behind the feet
-        LD      DE, (Shadow_Step)
-        LD      (Cast_Lean + 1), DE
-        LD      HL, (Shadow_X)
-        LD      (Cast_X + 1), HL
-        LD      HL, (Units + 3 * FIRST_UNITS)
+        LD      HL, 0                   ; it begins with the feet
 Cast_Row:                               ; HL = height above the feet
         LD      (Cast_Height + 1), HL
         LD      A, H
         SRL     A
         CP      CHILD_LEVELS
         JP      NC, All_Cast            ; the light passes over the head
-Cast_Level:
         ADD     A, A
         ADD     A, A
 Cast_Pose:
@@ -1114,9 +1109,6 @@ Note_Shadow:
         LD      HL, Shaded_Rows
         INC     (HL)
         LD      A, (HL)
-        CP      FEET_ROWS
-        JP      C, Cast_Feet
-        JP      Z, Cast_Beyond
         CP      FLOOR_ROWS
         JR      NC, All_Cast
 Cast_Height:
@@ -1925,7 +1917,6 @@ Child_Column:   DEFB 0                  ; of the cells drawn, may be < 0
 Cells_At:       DEFW 0                  ; numbers of this pose's cells
 Pose_At:        DEFW 0                  ; its shape, for the shadow
 Feet_X:         DEFW 0                  ; 9.7, left end of the child
-Shadow_X:       DEFW 0                  ; and of the shadow on this row
 Shadow_Step:    DEFW 0                  ; from one row to the next
 Shadow_List:    DEFW 0                  ; the one made last
 Shadow_Second:  DEFB 1                  ; which of the two that is

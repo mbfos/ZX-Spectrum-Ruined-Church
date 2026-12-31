@@ -215,9 +215,7 @@ def main():
         'CHILD_SCREEN': screen_address(child.TOP_ROW + scene.SKY),
         'SHADOW_START': child.START - child.ORIGIN,
         'SHADOW_ZERO': model.SHADOW_ZERO,
-        'FEET_ROWS': child.FOOT - model.FIRST_ROW,
-        'FIRST_UNITS': (model.LENGTH_SLOPE[child.FOOT - model.FIRST_ROW]
-                        - model.FOOT_SLOPE),
+        'FEET_ABOVE': model.FIRST_ROW - child.FOOT,
         'G_BASE': model.G_BASE, 'LEAN_FACTOR': model.LEAN_FACTOR}
     heading = '; Written by tools/church/make_church_tables.py. Do not edit.'
     (folder / 'config.asm').write_text('\n'.join(

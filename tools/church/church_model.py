@@ -94,7 +94,6 @@ LENGTH_TOP = 0x5000             # 20 * 128 * REACH_UNIT, its high word
 SUN_TOP = 8 * (scene.SKY - 5)   # the sun's middle at noon, 8ths of a line
 # the child's shadow: places are 9.7, counted from SHADOW_ZERO pixels left
 # of the screen
-FOOT_SLOPE = nearest(256 * share(child.FOOT))
 LEAN_FACTOR = nearest(65536 / (child.FOOT - scene.HORIZON))
 SHADOW_ZERO = 112
 
@@ -197,7 +196,9 @@ class Model:
         A point of the child and its shadow lie on a line away from the
         sun, so on the floor they lie on a line through the sun's place on
         the horizon. The height that lights a row tells which part of the
-        child stands in its way.
+        child stands in its way. The feet are in the dark gap by the wall.
+        So that no part of the shadow is lost there, it begins on the first
+        lit row, and it is drawn a third longer than it should be.
         """
         left = child.place(self.moved) - child.ORIGIN
         feet = (left + SHADOW_ZERO) * 128 + 64
@@ -205,23 +206,20 @@ class Model:
         step = abs(lean) * LEAN_FACTOR >> 16
         if lean < 0:
             step = -step
-        unit = G_BASE + (state_at(self.sun_x)[1] >> 8)      # 20 / reach
+        # 3/4 of 20 / reach
+        unit = 3 * (G_BASE + (state_at(self.sun_x)[1] >> 8)) >> 2
         spans = child.SPANS[self.moved // child.STEP % child.POSES]
-        at = feet - (step >> 1)
-        for i, row in enumerate(ROWS):
+        at = feet + (step >> 1) + (FIRST_ROW - child.FOOT) * step
+        for i in range(len(ROWS)):
             line = np.zeros(256, bool)
-            if row < child.FOOT:        # the feet themselves
-                level, start = (child.FOOT - row) // 2, feet
-            else:
-                at += step
-                level = (LENGTH_SLOPE[i] - FOOT_SLOPE) * unit >> 9
-                start = at
+            level = (LENGTH_SLOPE[i] - LENGTH_SLOPE[0]) * unit >> 9
             if level < child.LEVELS:
-                pixel = (start >> 7) - SHADOW_ZERO
+                pixel = (at >> 7) - SHADOW_ZERO
                 stop = (pixel & -8) + 32        # four bytes at most
                 ends = [pixel + EDGE_PIXELS[i, q] for q in spans[level]]
                 for a, b in zip(ends[::2], ends[1::2]):
                     line[max(a, 0):max(min(b, stop), 0)] = True
+            at += step
             yield line
 
     def place(self, x, lit, builds=BUILDS):

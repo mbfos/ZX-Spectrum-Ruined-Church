@@ -16,14 +16,14 @@ STEP = 2                                # pixels, and pictures between them
 FIRST = 105                             # picture in which the walk begins
 START = -16                             # and the child's place then
 PICTURES = 288                          # how long it takes to walk past
-FOOT = 125                              # floor row the child walks on
+FOOT = 119                              # the soles: in the dark gap
 SIZE = 3.2 * 10 * (FOOT - scene.HORIZON) / 40       # height in pixels
 CYCLE = 16                              # pixels until the outline repeats
 POSES = CYCLE // STEP
 TOP_ROW, ROWS = 80, 40                  # part in front of the wall
 COLUMNS = 5                             # cells, from 16 pixels left of it
 LEVELS = 32                             # heights at which a shadow is known
-ORIGIN = 10                             # shadows count from here, leftwards
+ORIGIN = 9                              # shadows count from here, leftwards
 FINE = 8                                # steps per pixel at the wall
 
 

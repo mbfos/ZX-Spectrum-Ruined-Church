@@ -31,17 +31,17 @@ for one picture at 25 fps is 139,776 T-states.
 
 | | T-states |
 |---|---|
-| Work per picture, average | 116,979 |
-| Worst single picture | 198,367 |
-| Worst three pictures in a row, average | 161,401 |
-| Drawing on the screen, average (part of the work) | 8,910 |
-| Drawing on the screen, latest end after the interrupt | 17,155 |
-| Shortest wait of a finished picture before it was shown | 42,858 |
+| Work per picture, average | 117,263 |
+| Worst single picture | 194,865 |
+| Worst three pictures in a row, average | 159,753 |
+| Drawing on the screen, average (part of the work) | 8,823 |
+| Drawing on the screen, latest end after the interrupt | 17,210 |
+| Shortest wait of a finished picture before it was shown | 68,095 |
 
 - **Steady 25 fps.** Three crossings (1,569 pictures, 3,138 TV frames) had no
   late picture. The worst pictures are well over the budget of one picture. The
   program works one picture ahead, so a busy picture borrows time from quiet
-  ones. The tightest one was still ready 42,858 T early.
+  ones. The tightest one was still ready 68,095 T early.
 - **The child moves at 12.5 steps per second**, 2 pixels at a time. The sun and
   the light stay at 25 fps. Moving the child in every picture as well would take
   too much time.
@@ -49,7 +49,7 @@ for one picture at 25 fps is 139,776 T-states.
   Python model in every pixel, with the timing of a real 48K and again with the
   timing of Speccy.
 - **Not 50 fps.** That leaves 69,888 T per picture, and the average needs
-  116,979 T.
+  117,263 T.
 - **Nothing left behind** in the sky or on the floor after sunset.
 - 174 of 1,716,328 lit pixels in a crossing go black, because their cell belongs
   to the neighbouring window's colour.
@@ -63,7 +63,7 @@ wall for one second.
 |---|---|---|
 | 0x6000 | 6,912 | The still scene, copied to the screen once |
 | 0x8000 | 3,840 | Code, variables and drawing routines |
-| 0x8F00 | 14,002 | Tables, and the drawing routines for the child |
+| 0x8F00 | 14,034 | Tables, and the drawing routines for the child |
 | 0xC600 | 14,252 | Work space: strips of light and draw lists |
 | 0xFDF0 | | Stack below, interrupt table above |
 
@@ -113,6 +113,9 @@ light have no stored animation.
 
 - A thin grey edge of light around the child keeps the figure visible against the
   broken stone. It is left out in front of the glass, where grey would clash.
+- The child stands in the dark gap between the paving and the light, so that the
+  feet can be seen. The shadow begins on the first lit row and is drawn a third
+  longer than it should be. Otherwise most of it would be lost near the wall.
 - The shadow only shows where there is light to block, so it fades from sight in
   the dark gaps between the windows.
 
