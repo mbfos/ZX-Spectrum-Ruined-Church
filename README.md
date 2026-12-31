@@ -1,5 +1,7 @@
 # Ruined church
 
+![The sun crosses the ruined church, and a child walks through the light of its windows](builds/ruined-church.gif)
+
 A demo for the ZX Spectrum 48K. You stand inside a roofless, ruined church. The
 sun rises behind the broken wall, crosses the sky and sets again. Its light
 falls through five stained-glass windows and throws their colours across the

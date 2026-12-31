@@ -1,5 +1,6 @@
 builds/*
 !builds/ruined-church.tap
+!builds/ruined-church.gif
 src/gen/
 __pycache__/
 *.lst
