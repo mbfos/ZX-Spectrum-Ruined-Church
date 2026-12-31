@@ -7,8 +7,10 @@ dark floor: long when the sun is low, short at noon, always pointing away from
 the sun.
 
 **This is the Part 1 proof.** The sun, the slide and the stretch all work, and
-the scene is the one from the mock-up. The timing, the design of the glass and
-the damage to the stone are still to be chosen.
+the scene is the one from the mock-up. The timing is settled: about 20 seconds
+for a crossing, and one second behind the wall. The design of the glass and the
+damage to the stone are still to be chosen. `mock_ups.ps1` films the choices from
+the Python model as `builds/glass.gif` and `builds/ruin.gif`.
 
 ## Build it
 

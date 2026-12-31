@@ -7,8 +7,15 @@ with 8 added for BRIGHT.
 
 Rows are counted from 16 lines down the screen, so the sky starts at -16.
 """
+import os
+
 import numpy as np
 
+import glass
+
+# the mock-ups set these; the demo uses what stands here
+GLASS = os.environ.get('CHURCH_GLASS', 'current')
+RUIN = os.environ.get('CHURCH_RUIN', 'none')
 SKY = 16                                # screen line = row + SKY
 HORIZON, FOOT = 72, 112                 # eye level, and the wall's foot
 FRONT = 168                             # the front paving starts here
@@ -36,15 +43,7 @@ def light_passes(s, y):
         (lift > 1) | (np.hypot(s + HALF, (1 - lift) * 1.732 * HALF)
                       < 2 * HALF))
     band = band_of(y)
-    lead = (band == 0) & (np.abs((s + y - 72) % 8 - 4) > 3.4)
-    lead |= (band == 1) & (
-        (np.abs((s + (y - 64) * .8) % 9.6 - 4.8) > 4.1)
-        | (np.abs((s - (y - 64) * .8) % 9.6 - 4.8) > 4.1))
-    lead |= (band == 2) & (np.abs(np.hypot(s - 7.6, y - 48) - 5) < .7)
-    r = np.hypot(s, y - 35)
-    lead |= (band == 3) & ((np.abs(r - 4.4) < .7)
-                           | (np.abs(s - np.abs(y - 35)) < .6) & (r > 5))
-    lead |= s < .9
+    lead = glass.DESIGNS[GLASS](s, y, band)
     for edge in EDGES:
         lead |= np.abs(y - edge) < 1.1
     return inside & ~lead
@@ -104,6 +103,55 @@ def stonework(xx, yy):
         stone &= ~near
         stone |= (np.abs(xx - x) < w - (yy - 111) * -.35) & (
             yy > 111 - h) & (yy < 111)
+    return damage(stone, xx, yy)
+
+
+# Damage for each choice. Cracks are lines from corner to corner. Bites are
+# circles knocked out of edges. A break takes a piece out of one column:
+# its middle, its top and bottom, and which way the break slopes.
+CRACKS = {
+    'cracked': (((13, 2), (17, 8), (14, 14), (21, 23)),
+                ((240, 1), (235, 9), (239, 15), (233, 23)),
+                ((53, 40), (57, 47), (54, 54), (59, 60)),
+                ((203, 66), (198, 74), (202, 82), (197, 91))),
+    'broken': (((13, 2), (17, 8), (14, 14), (21, 23)),
+               ((240, 1), (235, 9), (239, 15), (233, 23)),
+               ((107, 38), (102, 47), (106, 56)))}
+BITES = {
+    'cracked': ((49, 29, 3), (207, 31, 3), (0, 102, 5), (255, 98, 4),
+                (111, 103, 3.5), (97, 90, 2.5), (145, 102, 3)),
+    'broken': ((97, 26, 4), (111, 103, 4), (0, 102, 6), (255, 99, 5),
+               (145, 102, 4), (207, 101, 4), (160, 31, 3))}
+BREAKS = {'cracked': (),
+          'broken': ((56, 42, 53, .9), (248, 66, 80, -.8),
+                     (152, 68, 76, -.7))}
+LUMPS = {'cracked': ((40, 5, 3), (184, 6, 4)),
+         'broken': ((36, 8, 6), (27, 5, 4), (184, 8, 5), (173, 5, 7))}
+
+
+def damage(stone, xx, yy):
+    """Return the stonework with more of it cracked or fallen."""
+    if RUIN == 'none':
+        return stone
+    stone = stone.copy()
+    for path in CRACKS[RUIN]:
+        for start, end in zip(path, path[1:]):
+            stone &= ~glass.segment(xx, yy, start, end, .95)
+    for x, y, size in BITES[RUIN]:
+        # an angular bite: stone breaks along straight lines
+        stone &= (np.abs(xx - x) + np.abs(yy - y) * .8) > size
+    for x, top, bottom, slope in BREAKS[RUIN]:
+        # both ends slope the same way, each with its own teeth
+        lean = slope * (xx - x) * .7
+        above = lean + np.floor(xx / 3) * 7 % 5
+        below = lean + np.floor(xx / 4) * 5 % 7
+        stone &= ~((np.abs(xx - x) < 8) & (yy > top + above)
+                   & (yy < bottom + below))
+    for x, w, h in LUMPS[RUIN]:
+        near = (np.abs(xx - x) < w + 1) & (yy > 111 - h - 1) & (yy < 112)
+        stone &= ~near
+        stone |= (np.abs(xx - x) < w - (yy - 111) * -.35) & (
+            yy > 111 - h) & (yy < 111)
     return stone
 
 
@@ -135,13 +183,13 @@ def draw():
     yy, xx = np.mgrid[0:192, 0:256] + .5
     yy -= SKY
     sky = yy < wall_top()[None]
-    glass = windows(xx, yy)
+    panes = windows(xx, yy)
     airy = spread(cells(sky).any((2, 3)))
-    glassy = spread(cells(glass > 0).any((2, 3)))
+    glassy = spread(cells(panes > 0).any((2, 3)))
     # stone in the sky's cells is a black outline
     free = ~airy & ~glassy & (yy < FOOT)
     scene = np.where(free & stonework(xx, yy), STONE, 0)
     scene = np.where(paving(xx, yy), STONE, scene)
     scene = np.where(sky, CYAN, scene)
-    scene = np.where(glass > 0, glass, scene)
+    scene = np.where(panes > 0, panes, scene)
     return scene.astype(np.uint8), cells(sky).all((2, 3))
