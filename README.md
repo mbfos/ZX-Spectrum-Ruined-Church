@@ -157,3 +157,9 @@ the next one. With this timing no row waits longer than 40 ms.
 
 All of this is emulation. Nothing has been tried on a real Spectrum. The tape
 has also been seen running in Speccy 5.9.
+
+## Who did what
+
+[mbfos](https://github.com/mbfos) set the goals and the limits, chose between the mock-ups and judged
+the results by eye. Claude, Anthropic's AI model, wrote the code, the tests and
+this page.
