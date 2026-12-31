@@ -73,6 +73,9 @@
 
 - The light stays within floor rows 121-162, clear of the paving
 
+- The child is black with an edge in stone grey, only in cells without glass or
+  light. The shadow only blacks out light
+
 - No cyan glass, no white light, no dither
 
 - The glass is plain leaded work with diamonds. No religious symbols anywhere

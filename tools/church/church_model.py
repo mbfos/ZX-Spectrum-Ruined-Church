@@ -5,13 +5,16 @@ numbers as the Z80, but it asks for each pixel "is there light here?",
 while the Z80 builds strips and copies them. So a mistake in either one
 shows up as a difference.
 
-The sun's place X is the only thing that changes. Everything else follows
-from it: the sun's height, the length of the light and its direction.
+The sun's place X follows from the number of the picture. Everything else
+follows from X: the sun's height, the length of the light and its direction.
+The child walks past once in each crossing, with a shadow that follows the
+same light. child.py has the poses.
 """
 import math
 
 import numpy as np
 
+import child
 import scene
 
 # ---- the movement ----
@@ -89,6 +92,11 @@ REACH_BASE = nearest(NOON * REACH_UNIT)
 REACH_FACTOR = nearest(65536 * LOW * REACH_UNIT / FAR ** 2 / 4)
 LENGTH_TOP = 0x5000             # 20 * 128 * REACH_UNIT, its high word
 SUN_TOP = 8 * (scene.SKY - 5)   # the sun's middle at noon, 8ths of a line
+# the child's shadow: places are 9.7, counted from SHADOW_ZERO pixels left
+# of the screen
+FOOT_SLOPE = nearest(256 * share(child.FOOT))
+LEAN_FACTOR = nearest(65536 / (child.FOOT - scene.HORIZON))
+SHADOW_ZERO = 112
 
 
 def state_at(x):
@@ -114,6 +122,9 @@ def height_of(base, slope, length):
 
 
 EMPTY, OPEN = scene.draw()
+# where the child is drawn: pixels in cells without glass
+GREY = scene.spread(np.isin(scene.cells(EMPTY), (0, scene.STONE)).all((2, 3)))[
+    child.TOP_ROW + scene.SKY:][:child.ROWS]
 
 
 def sun_disc(x, middle):
@@ -153,6 +164,8 @@ class Model:
         self.number = 0                 # pictures into this crossing
         self.dropped = 0                # light that had to go black
         self.heights = [0] * len(ROWS)  # the half row each one shows
+        self.moved = None               # how far the child has walked
+        self.shadow = np.zeros((len(ROWS), 256), bool)
         self.place(self.x, self.lit)
 
     @property
@@ -171,6 +184,45 @@ class Model:
         """Move on to the next picture."""
         self.number = (self.number + 1) % PERIOD
         self.place(self.x, self.lit)
+        walked = self.number - child.FIRST
+        if not 0 <= walked < child.PICTURES:
+            self.moved = None
+        elif walked % child.STEP == 0:
+            self.moved = walked
+            self.shadow = np.array(list(self._find_shadow()))
+
+    def _find_shadow(self):
+        """Return which pixels of each floor row the child darkens.
+
+        A point of the child and its shadow lie on a line away from the
+        sun, so on the floor they lie on a line through the sun's place on
+        the horizon. The height that lights a row tells which part of the
+        child stands in its way.
+        """
+        left = child.place(self.moved) - child.ORIGIN
+        feet = (left + SHADOW_ZERO) * 128 + 64
+        lean = left * 128 - (self.sun_x >> 1)
+        step = abs(lean) * LEAN_FACTOR >> 16
+        if lean < 0:
+            step = -step
+        unit = G_BASE + (state_at(self.sun_x)[1] >> 8)      # 20 / reach
+        spans = child.SPANS[self.moved // child.STEP % child.POSES]
+        at = feet - (step >> 1)
+        for i, row in enumerate(ROWS):
+            line = np.zeros(256, bool)
+            if row < child.FOOT:        # the feet themselves
+                level, start = (child.FOOT - row) // 2, feet
+            else:
+                at += step
+                level = (LENGTH_SLOPE[i] - FOOT_SLOPE) * unit >> 9
+                start = at
+            if level < child.LEVELS:
+                pixel = (start >> 7) - SHADOW_ZERO
+                stop = (pixel & -8) + 32        # four bytes at most
+                ends = [pixel + EDGE_PIXELS[i, q] for q in spans[level]]
+                for a, b in zip(ends[::2], ends[1::2]):
+                    line[max(a, 0):max(min(b, stop), 0)] = True
+            yield line
 
     def place(self, x, lit, builds=BUILDS):
         """Put the sun at x. At most `builds` rows get a new shape.
@@ -199,7 +251,7 @@ class Model:
                         new = 0
             self.heights[i] = new
 
-    def picture(self):
+    def picture(self, with_child=True):
         """Return the 192 x 256 colours."""
         out = EMPTY.copy()
         out[sun_disc(self.sun_x, self.middle)] = scene.SUN
@@ -212,7 +264,25 @@ class Model:
                 if FIRST_ROW <= row <= LAST_ROW:
                     self._light(out[row + scene.SKY], row - FIRST_ROW, band,
                                 limits)
+        if with_child and self.moved is not None:
+            self._add_child(out)
         return out
+
+    def _add_child(self, out):
+        """Draw the child and the shadow."""
+        black, edge = child.DRAWN[self.moved // child.STEP % child.POSES]
+        left = 8 * child.first_column(self.moved)
+        columns = np.arange(left, left + 8 * child.COLUMNS)
+        seen = (columns >= 0) & (columns < 256)
+        columns = columns[seen]
+        top = child.TOP_ROW + scene.SKY
+        wall = out[top:top + child.ROWS]
+        part = wall[:, columns]
+        part[black[:, seen]] = 0
+        part[edge[:, seen] & GREY[:, columns]] = scene.STONE
+        wall[:, columns] = part
+        top = FIRST_ROW + scene.SKY
+        out[top:top + len(ROWS)][self.shadow] = 0
 
     def _light(self, line, i, band, limits):
         """Draw the light on floor row FIRST_ROW + i."""

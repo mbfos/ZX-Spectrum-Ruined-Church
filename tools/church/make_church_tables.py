@@ -3,13 +3,15 @@
 make_church_tables.py output_folder
 
 Nothing here is a stored movement. The tables hold the still scene, the
-glass of one window, and sizes that depend only on the row of the floor.
+glass of one window, eight poses of the child, and sizes that depend only on
+the row of the floor.
 """
 import sys
 from pathlib import Path
 
 import numpy as np
 
+import child
 import church_model as model
 import scene
 
@@ -59,7 +61,11 @@ def encode(picture):
             colours = used - {0}
             if len(colours) > 1:
                 sys.exit(f'FAIL: cell {y}, {x} needs colours {used}')
-            colour = colours.pop() if colours else 0
+            # stone colour in the empty cells that the child passes, so
+            # that the edge of light shows there too
+            passed = child.TOP_ROW <= 8 * y - scene.SKY < (
+                child.TOP_ROW + child.ROWS)
+            colour = colours.pop() if colours else scene.STONE * passed
             attribute = colour & 7 | (colour & 8) << 3
         out[6144 + 32 * y + x] = attribute
     bits = pack(picture != scene.spread(paper))
@@ -133,6 +139,57 @@ def cell_records():
     return lines
 
 
+def number_cells(cells, first=()):
+    """Give the same number to the same cells. Return (numbers, cells)."""
+    known = {cell: n for n, cell in enumerate(first)}
+    numbers = [known.setdefault(cell, len(known)) for cell in cells]
+    if len(known) > 255:
+        sys.exit('FAIL: too many different cells')
+    return numbers, list(known)
+
+
+def child_tables():
+    """Return the child's poses and the wall behind, as named tables."""
+    top = child.TOP_ROW + scene.SKY
+    wall = pack(model.EMPTY[top:top + child.ROWS] > 0)
+    rows = range(0, child.ROWS, 8)
+    behind, different = number_cells(
+        [bytes(wall[r:r + 8, c]) for c in range(32) for r in rows])
+    glassy = ~model.GREY[::8, ::8]
+    if glassy[1:].any():
+        sys.exit('FAIL: glass below the first row of cells')
+    # a cell is 8 pairs: the edge to add, and what to keep of the wall
+    empty = b'\0\xff' * 8
+    drawn = []
+    for black, edge in child.DRAWN:
+        pairs = np.stack([pack(edge), pack(~black)], 2)
+        drawn.append([bytes(pairs[r:r + 8, c].ravel())
+                      for c in range(child.COLUMNS) for r in rows])
+    numbers = []
+    for n, cells in enumerate(drawn):
+        # the pose before this one may lie a column further to the right
+        now = child.first_column(n * child.STEP)
+        shift = now - child.first_column((n - 1) * child.STEP)
+        old = drawn[n - 1]
+        if any(cell != empty for cell in old[:shift * len(rows)]):
+            sys.exit('FAIL: a pose would leave something behind')
+        for i, cell in enumerate(cells):
+            at = i + shift * len(rows)
+            clean = at >= len(old) or old[at] == empty
+            numbers.append(None if cell == empty and clean else cell)
+    found, kinds = number_cells([c or empty for c in numbers], [empty])
+    index = [255 if c is None else n for c, n in zip(numbers, found)]
+    spans = []
+    for pose in child.SPANS:
+        for ends in pose:
+            spans += ends + [0] * (4 - len(ends))
+    return (('Child_Spans', 256, spans),
+            ('Child_Cells', 16, b''.join(kinds)),
+            ('Wall_Cells', 8, b''.join(different)),
+            ('Child_Index', 1, index), ('Wall_Index', 1, behind),
+            ('Glass_Columns', 1, glassy[0]))
+
+
 def main():
     """Write config.asm, tables.asm and scene.asm."""
     folder = Path(sys.argv[1])
@@ -150,7 +207,18 @@ def main():
         'LENGTH_TOP': model.LENGTH_TOP, 'LENGTH_BASE': 128 * model.G_BASE,
         'FIRST_SLOPE': model.LENGTH_SLOPE[0], 'BUILDS': model.BUILDS,
         'FIRST_CLEAR': clear[0], 'LAST_CLEAR': clear[-1],
-        'SLOT_START': SLOT_START}
+        'SLOT_START': SLOT_START,
+        'CHILD_FIRST': child.FIRST, 'CHILD_PICTURES': child.PICTURES,
+        'CHILD_STEP': child.STEP, 'CHILD_POSES': child.POSES,
+        'CHILD_START': child.START, 'CHILD_COLUMNS': child.COLUMNS,
+        'CHILD_ROWS': child.ROWS // 8, 'CHILD_LEVELS': child.LEVELS,
+        'CHILD_SCREEN': screen_address(child.TOP_ROW + scene.SKY),
+        'SHADOW_START': child.START - child.ORIGIN,
+        'SHADOW_ZERO': model.SHADOW_ZERO,
+        'FEET_ROWS': child.FOOT - model.FIRST_ROW,
+        'FIRST_UNITS': (model.LENGTH_SLOPE[child.FOOT - model.FIRST_ROW]
+                        - model.FOOT_SLOPE),
+        'G_BASE': model.G_BASE, 'LEAN_FACTOR': model.LEAN_FACTOR}
     heading = '; Written by tools/church/make_church_tables.py. Do not edit.'
     (folder / 'config.asm').write_text('\n'.join(
         [heading] + [f'{name:15} EQU {value}'
@@ -162,7 +230,7 @@ def main():
 
     glass, pointers = glass_table()
     steps = np.arange(40)
-    half_masks = pack(steps[None] < np.arange(36)[:, None]).ravel()
+    half_masks = pack(steps[None] < np.arange(43)[:, None]).ravel()
     sun_masks = pack(np.arange(32)[None] < np.arange(33)[:, None]).ravel()
     signed = [model.SUN_WIDTH[min(d, 256 - d)] for d in range(256)]
     wall = np.array([screen[screen_address(y) - 0x4000:][:32]
@@ -170,6 +238,8 @@ def main():
     sky = np.where(model.OPEN[:4], 255, 0).ravel()
     colours = (scene.COLOURS & 7).T.ravel()
     out = [heading, 'Row_Data:'] + row_records()
+    out += ['Cell_Data:'] + cell_records()
+    out += ['Light_Colours:'] + data_lines(colours)
     for name, body in (
             ('Edge_Pixels', data_lines((model.EDGE_PIXELS * 5).ravel())),
             ('Sun_Width', data_lines(signed)),
@@ -183,8 +253,8 @@ def main():
             ('Same_As', data_lines(model.SAME_AS)),
             ('Open_Sky', data_lines(sky))):
         out += ['        ALIGN   256', f'{name}:'] + body
-    out += ['Cell_Data:'] + cell_records()
-    out += ['Light_Colours:'] + data_lines(colours)
+    for name, align, body in child_tables():
+        out += [f'        ALIGN   {align}', f'{name}:'] + data_lines(body)
     out += ['Glass_Starts:'] + pointers + ['Glass:'] + glass
     (folder / 'tables.asm').write_text('\n'.join(out) + '\n')
 

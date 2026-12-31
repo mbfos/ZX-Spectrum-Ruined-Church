@@ -30,10 +30,25 @@ def check_cells(picture, number):
         sys.exit(f'FAIL: two colours of light, picture {number}')
 
 
+def check_child(plain, picture, number):
+    """Check that the child only adds black, and stone colour on stone."""
+    check_cells(picture, number)
+    changed = picture != plain
+    top = model.child.TOP_ROW + scene.SKY
+    if changed[:top].any() or changed[LIT_LINES.stop:].any():
+        sys.exit(f'FAIL: the child is out of place, picture {number}')
+    edge = changed & (picture != 0)
+    if (set(np.unique(picture[edge])) - {scene.STONE}
+            or edge[top + model.child.ROWS:].any()
+            or (edge[top:top + model.child.ROWS] & ~model.GREY).any()):
+        sys.exit(f'FAIL: the child has a wrong colour, picture {number}')
+
+
 def check_picture(church, number):
     """Check one picture against the rules in the README."""
-    picture = church.picture()
+    picture = church.picture(with_child=False)
     check_cells(picture, number)
+    check_child(picture, church.picture(), number)
     changed = picture != model.EMPTY
     floor = np.zeros(changed.shape, bool)
     floor[LIT_LINES] = True

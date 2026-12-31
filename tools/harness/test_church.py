@@ -59,17 +59,28 @@ def nothing_left(beam):
 
 
 def measure_work(binary, sym, pictures, contended):
-    """Return the T-states each picture takes to make, without waiting."""
+    """Return the T-states each picture takes to make, without waiting.
+
+    Stop if a list comes close to the end of its room. Every crossing is
+    the same, so one crossing shows the most that is ever used.
+    """
     zx = Spectrum(binary, PROGRAM, sym['Entry'], contended)
     zx.run_to(sym['Main_Loop'])
-    work = []
+    work, room = [], FRAME
     for _ in range(pictures):
         zx.mem[sym['Pending']] = 0
         zx.reg[26] = 0                  # interrupts off
         began = zx.time
+        zx.run_to(sym['Join_Lists'])
+        pair = 1 + zx.mem[sym['Make_Second']]
+        left = zx.reg[12] - sym[f'Strips_{pair}']
+        cells = (zx.reg[8] << 8 | zx.reg[9]) - sym[f'Cells_{pair}']
+        if not 64 <= left <= sym['List_Room'] or cells > 372:
+            sys.exit(f'FAIL: a list is too long: {left} bytes left, {cells}')
+        room = min(room, left)
         work.append(zx.run_to(sym['Make_Done']) - began)
         zx.run_to(sym['Main_Loop'])
-    return np.array(work)
+    return np.array(work), room
 
 
 def main():
@@ -131,7 +142,7 @@ def main():
           f'pixels, {dirty} with something left after sunset')
     if first == 0:
         budget = FRAMES * FRAME
-        work = measure_work(sys.argv[1], sym, pictures, mode == 'real')
+        work, room = measure_work(sys.argv[1], sym, pictures, mode == 'real')
         drawn = np.array(show[:pictures])
         total = work[1:pictures] + drawn[:pictures - 1]
         three = np.convolve(total, np.ones(3) / 3, 'valid')
@@ -141,6 +152,7 @@ def main():
         print(f'  of that, drawing on the screen: average '
               f'{drawn.mean():.0f} T; it ends {drawn.max()} T into the '
               f'frame at the latest')
+        print(f'  the longest list left {room} bytes of its room free')
         print(f'  a finished picture waited at least {min(spare)} T for '
               f'its turn, {np.mean(spare):.0f} T on average')
     print(f'  nearest writes: {margins.before} T before the beam, '

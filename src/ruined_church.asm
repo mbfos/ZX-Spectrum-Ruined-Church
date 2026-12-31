@@ -21,6 +21,12 @@
 ; It is written with PUSH, so it grows downwards, and what is written last
 ; is drawn first. While it grows, it is also the stack.
 ;
+; A child walks past once in each crossing, 2 pixels in every second
+; picture. The child is drawn over the still wall, cell by cell. The shadow
+; is worked out for each floor row. It has a list of its own, which comes
+; last: it blacks out pixels after the light has been drawn, so it can
+; never bring in a wrong colour. The same list serves for two pictures.
+;
 ; Fixed-point numbers are written as whole.fraction bits: 10.6 has 6 bits
 ; of fraction. The tables come from tools/church/make_church_tables.py.
 ;================================================================
@@ -117,8 +123,6 @@ Make_Picture:
         LD      IY, Cells_2
         LD      SP, Strips_2_End
 Lists_Chosen:
-        LD      HL, Blit_End            ; the last thing to do
-        PUSH    HL
 
         ; how many rows of cells are lit: one more for each pixel the sun
         ; has moved since it appeared, and the same before it disappears
@@ -263,6 +267,20 @@ Next_Multiple:
         LD      (Slide), HL
         LD      (Slide + 2), A
 
+        CALL    Place_Child
+        LD      A, (Child_Here)
+        CP      2
+        JP      Z, Cast_Shadow
+Shadow_Cast:
+        LD      A, (Child_Here)
+        OR      A
+        LD      HL, Blit_End            ; the last thing to do
+        JR      Z, List_Begun
+        LD      HL, (Shadow_List)       ; or the shadow, just before that
+        PUSH    HL
+        LD      HL, Blit_Join
+List_Begun:
+        PUSH    HL
         LD      HL, Row_Data
         LD      (Row_At), HL
         LD      IX, Cell_Data
@@ -368,18 +386,23 @@ Slide_Row:
         ; a window moves less than 4 pixels at a time, so the low two bits
         ; of its pixel are enough to see that it has moved
         MACRO   WINDOW number
-        LD      E, (HL)                 ; its place at noon
+        LD      A, (HL)                 ; its place at noon, low byte
+        ADD     A, C                    ; its place now
         INC     L
-        LD      D, (HL)
         INC     L
-        EX      DE, HL
-        ADD     HL, BC                  ; its place now
-        LD      A, L
-        EX      DE, HL
         AND     0xC0                    ; whole pixels
         CP      (HL)
         JR      Z, .Still
         LD      (HL), A
+        DEC     L
+        LD      D, (HL)
+        DEC     L
+        LD      E, (HL)
+        INC     L
+        INC     L
+        EX      DE, HL
+        ADD     HL, BC                  ; all of it
+        EX      DE, HL
         SRA     D                       ; column, may be off the screen
         RRA
         RRCA
@@ -475,6 +498,10 @@ Add_Slant_Top:
         INC     A
         CP      CELL_ROWS
         JP      C, Cell_Loop
+        LD      A, (Child_Here)
+        CP      2
+        JP      Z, Draw_Child
+Child_Drawn:
 
         ;--------------------------------------------------------
         ; The sun: 20 TV lines around its middle.
@@ -658,6 +685,586 @@ Join_Lists:
         LD      (IY + 2), L
         LD      (IY + 3), H
         JP      Made
+
+;----------------------------------------------------------------
+; Place_Child - where the child is in this picture, and which way the
+; shadow leans. Sets Child_Here: 0 = nobody, 1 = as in the last picture,
+; 2 = a step further.
+;
+; A point of the child and its shadow lie on a line away from the sun. So
+; from floor row to floor row the shadow moves sideways by the distance
+; from the sun, divided by the rows between the horizon and the feet.
+; Places are 9.7, counted from SHADOW_ZERO pixels left of the screen.
+;----------------------------------------------------------------
+Place_Child:
+        LD      HL, (Number)
+        LD      DE, CHILD_FIRST
+        OR      A
+        SBC     HL, DE
+        JP      C, Nobody
+        LD      DE, CHILD_PICTURES
+        SBC     HL, DE
+        JP      NC, Nobody
+        ADD     HL, DE                  ; pixels walked
+        LD      A, L
+        AND     CHILD_STEP - 1
+        LD      A, 1
+        JP      NZ, Child_Known
+        LD      A, L
+        RRCA
+        AND     CHILD_POSES - 1
+        LD      B, A                    ; the pose
+        RRCA                            ; 128 bytes of spans for each
+        LD      C, A
+        AND     0x80
+        LD      (Pose_At), A
+        LD      A, C
+        AND     0x7F
+        ADD     A, HIGH Child_Spans
+        LD      (Pose_At + 1), A
+        LD      A, B                    ; 25 cells for each
+        ADD     A, A
+        ADD     A, B
+        ADD     A, A
+        ADD     A, A
+        ADD     A, A
+        ADD     A, B
+        LD      E, A
+        LD      D, 0
+        PUSH    HL
+        LD      HL, Child_Index
+        ADD     HL, DE
+        LD      (Cells_At), HL
+        POP     HL
+        LD      D, H
+        LD      E, L
+        SRL     D
+        RR      E
+        SRL     E
+        SRL     E
+        LD      A, E
+        ADD     A, (CHILD_START - 16) / 8
+        LD      (Child_Column), A
+
+        LD      DE, SHADOW_START        ; left end of the child
+        ADD     HL, DE
+        LD      D, L                    ; times 128
+        LD      E, 0
+        SRA     H
+        RR      D
+        RR      E
+        LD      HL, SHADOW_ZERO * 128 + 64
+        ADD     HL, DE
+        LD      (Feet_X), HL
+        LD      BC, (Sun_X)
+        SRL     B
+        RR      C
+        EX      DE, HL
+        OR      A
+        SBC     HL, BC                  ; its distance from the sun
+        EX      DE, HL
+        LD      A, D
+        RLCA
+        PUSH    AF
+        CALL    C, Negate
+        LD      BC, LEAN_FACTOR
+        CALL    Multiply
+        EX      DE, HL
+        POP     AF
+        CALL    C, Negate
+        LD      (Shadow_Step), DE
+        SRA     D                       ; back by half a row
+        RR      E
+        LD      HL, (Feet_X)
+        OR      A
+        SBC     HL, DE
+        LD      (Shadow_X), HL
+
+        ; floor rows count in 256ths of 20 / reach how high a part of the
+        ; child they see: have 0 to 4 of those ready, 3 bytes apart
+        LD      A, (Length + 1)
+        LD      E, A
+        LD      D, 0
+        LD      HL, G_BASE
+        ADD     HL, DE
+        EX      DE, HL
+        LD      HL, 0
+        LD      IX, Units
+        LD      B, 5
+Next_Unit:
+        LD      (IX + 0), L
+        LD      (IX + 1), H
+        ADD     HL, DE
+        INC     IX
+        INC     IX
+        INC     IX
+        DJNZ    Next_Unit
+        LD      A, 2
+        JR      Child_Known
+Nobody:
+        XOR     A
+Child_Known:
+        LD      (Child_Here), A
+        RET
+
+Negate:                                 ; DE = -DE
+        XOR     A
+        SUB     E
+        LD      E, A
+        SBC     A, A
+        SUB     D
+        LD      D, A
+        RET
+
+;----------------------------------------------------------------
+; Cast_Shadow - list the child's shadow; a part of Make_Picture
+;
+; First the windows that the old shadow lies on are marked, so that their
+; light is drawn again. Then each floor row gets its shadow: which part of
+; the child stands in its light, and where that part starts and stops.
+; The entries are written with PUSH, into one of two lists in turn. The
+; other one may still be waiting to be shown.
+;----------------------------------------------------------------
+Cast_Shadow:
+        LD      A, (Shaded_Rows)
+        OR      A
+        JP      Z, Light_Restored
+        LD      (Rows_Left), A
+        LD      IX, Row_Data
+        LD      HL, Shadow_Notes        ; for each row: 1 + first column,
+        LD      DE, Cell_Data + 17      ; and the one after the last
+        LD      A, 8 - 1                ; the first cells hold 7 rows
+Restore_Cells:                          ; DE -> limits on the screen
+        LD      (Restore_Limits + 1), DE
+        LD      (Cell_Rows_Left), A
+Restore_Row:
+        LD      C, (HL)
+        INC     HL
+        LD      B, (HL)
+        INC     HL
+        LD      A, B
+        OR      A
+        JR      Z, Row_Restored         ; it had no shadow
+Restore_Limits:
+        LD      DE, 0
+        MACRO   MARK_WINDOW number
+        LD      A, (DE)                 ; the column after this window
+        INC     DE
+        CP      C
+        JR      C, .Next
+        LD      (IX + 18 + 3 * number), 1
+        CP      B
+        JR      NC, Row_Restored
+.Next:
+        ENDM
+Mark_0:
+        MARK_WINDOW 0
+Mark_1:
+        MARK_WINDOW 1
+Mark_2:
+        MARK_WINDOW 2
+Mark_3:
+        MARK_WINDOW 3
+        LD      (IX + 18 + 3 * 4), 1
+Row_Restored:
+        LD      DE, 32
+        ADD     IX, DE
+        LD      A, (Rows_Left)
+        DEC     A
+        JR      Z, Light_Restored
+        LD      (Rows_Left), A
+        LD      A, (Cell_Rows_Left)
+        DEC     A
+        LD      (Cell_Rows_Left), A
+        JR      NZ, Restore_Row
+        LD      DE, (Restore_Limits + 1)
+        LD      A, E                    ; the next record of cells
+        ADD     A, 24
+        LD      E, A
+        ADC     A, D
+        SUB     E
+        LD      D, A
+        LD      A, 8
+        JR      Restore_Cells
+
+Light_Restored:
+        LD      (Shadow_Return + 1), SP
+        LD      HL, Shadow_Second
+        LD      A, (HL)
+        XOR     1
+        LD      (HL), A
+        LD      SP, Shades_1_End
+        JR      Z, Shades_Chosen
+        LD      SP, Shades_2_End
+Shades_Chosen:
+        LD      HL, Blit_End
+        PUSH    HL
+        LD      HL, Shadow_Notes
+        LD      (Note_Shadow + 1), HL
+        LD      HL, (Feet_X)
+        LD      (Cast_X + 1), HL
+        LD      HL, 0                   ; feet do not lean
+        LD      (Cast_Lean + 1), HL
+        LD      A, (Pose_At)
+        LD      (Cast_Pose + 1), A
+        LD      A, (Pose_At + 1)
+        LD      (Cast_Pose_Page + 1), A
+        LD      IX, Row_Data
+        XOR     A
+        LD      (Shaded_Rows), A
+
+Cast_Feet:                              ; rows above the lowest: the child's
+        LD      B, A                    ; own feet, 3 to 0 rows up
+        LD      A, FEET_ROWS
+        SUB     B
+        SRL     A
+        JR      Cast_Level
+Cast_Beyond:                            ; the first row behind the feet
+        LD      DE, (Shadow_Step)
+        LD      (Cast_Lean + 1), DE
+        LD      HL, (Shadow_X)
+        LD      (Cast_X + 1), HL
+        LD      HL, (Units + 3 * FIRST_UNITS)
+Cast_Row:                               ; HL = height above the feet
+        LD      (Cast_Height + 1), HL
+        LD      A, H
+        SRL     A
+        CP      CHILD_LEVELS
+        JP      NC, All_Cast            ; the light passes over the head
+Cast_Level:
+        ADD     A, A
+        ADD     A, A
+Cast_Pose:
+        ADD     A, 0
+        EX      AF, AF'
+Cast_X:
+        LD      HL, 0                   ; left end of the shadow
+Cast_Lean:
+        LD      DE, 0
+        ADD     HL, DE
+        LD      (Cast_X + 1), HL
+        ADD     HL, HL                  ; carry and H: whole pixels
+        LD      A, H
+        RRA
+        SRL     A
+        SRL     A
+        SUB     SHADOW_ZERO / 8
+        LD      (Shadow_Column), A      ; may be off the screen
+        LD      A, H
+        AND     7
+        LD      B, A
+        ADD     A, A
+        ADD     A, A
+        ADD     A, B
+        LD      B, A                    ; 5 * pixel within the column
+        LD      A, (IX + 6)
+        RRCA
+        AND     0x80
+        LD      C, A                    ; this row's half of the page
+        LD      D, (IX + 11)
+        EX      AF, AF'
+        LD      L, A
+Cast_Pose_Page:
+        LD      H, 0                    ; HL -> where it starts and stops
+        LD      A, (HL)
+        INC     L
+        ADD     A, C
+        LD      E, A
+        LD      A, (DE)
+        ADD     A, B
+        EXX
+        LD      H, HIGH Half_Masks
+        LD      L, A
+        LD      B, (HL)                 ; all pixels left of the first edge
+        INC     L
+        LD      C, (HL)
+        INC     L
+        LD      D, (HL)
+        INC     L
+        LD      E, (HL)
+        EXX
+        MACRO   SHADOW_EDGE             ; flip all pixels left of an edge
+        LD      A, (HL)
+        INC     L
+        ADD     A, C
+        LD      E, A
+        LD      A, (DE)
+        ADD     A, B
+        EXX
+        LD      L, A
+        LD      A, (HL)
+        XOR     B
+        LD      B, A
+        INC     L
+        LD      A, (HL)
+        XOR     C
+        LD      C, A
+        INC     L
+        LD      A, (HL)
+        XOR     D
+        LD      D, A
+        INC     L
+        LD      A, (HL)
+        XOR     E
+        LD      E, A
+        ENDM
+        SHADOW_EDGE
+        EXX
+        INC     L
+        LD      A, (HL)
+        OR      A
+        JR      Z, One_Span
+        DEC     L
+        SHADOW_EDGE                     ; the other leg
+        EXX
+        SHADOW_EDGE
+        EXX
+One_Span:
+        EXX                             ; BCDE = the shadow
+
+        ; leave out bytes without shadow, and those off the screen
+        LD      A, (Shadow_Column)
+        LD      L, A
+        LD      H, 4
+        LD      A, B
+        OR      A
+        JR      NZ, Starts_Here
+        LD      B, C
+        LD      C, D
+        LD      D, E
+        LD      E, A
+        INC     L
+Starts_Here:
+        LD      A, E
+        OR      A
+        JR      NZ, Ends_Here
+        DEC     H
+        OR      D
+        JR      NZ, Ends_Here
+        DEC     H
+        OR      C
+        JR      NZ, Ends_Here
+        DEC     H
+        OR      B
+        JR      NZ, Ends_Here
+        DEC     H
+Ends_Here:
+        LD      A, L
+        OR      A
+        JP      P, Left_Fits
+Cut_Left:
+        LD      A, H
+        OR      A
+        JR      Z, Bytes_Known
+        LD      B, C
+        LD      C, D
+        LD      D, E
+        DEC     H
+        INC     L
+        JR      NZ, Cut_Left
+Left_Fits:
+        LD      A, 32
+        SUB     L
+        JR      NC, Room_Known
+        XOR     A
+Room_Known:
+        CP      H
+        JR      NC, Bytes_Known
+        LD      H, A
+Bytes_Known:
+        LD      A, H
+        OR      A
+        JR      Z, Note_Shadow          ; nothing: 0 is noted
+        PUSH    DE
+        PUSH    BC
+        LD      E, H
+        LD      A, L
+        ADD     A, (IX + 13)
+        LD      C, A
+        LD      B, (IX + 14)
+        PUSH    BC
+        LD      A, E
+        ADD     A, LOW Shadow_Entries - 1
+        LD      C, A
+        LD      B, HIGH Shadow_Entries
+        LD      A, (BC)
+        LD      C, A
+        PUSH    BC
+        LD      A, L
+        INC     L
+        ADD     A, E
+Note_Shadow:
+        LD      DE, 0
+        EX      DE, HL
+        LD      (HL), E
+        INC     HL
+        LD      (HL), A
+        INC     HL
+        LD      (Note_Shadow + 1), HL
+
+        LD      A, (IX + 2)             ; the next row
+        ADD     A, Units - Multiples
+        LD      DE, 32
+        ADD     IX, DE
+        LD      L, A
+        LD      H, HIGH Units
+        LD      E, (HL)
+        INC     L
+        LD      D, (HL)
+        LD      HL, Shaded_Rows
+        INC     (HL)
+        LD      A, (HL)
+        CP      FEET_ROWS
+        JP      C, Cast_Feet
+        JP      Z, Cast_Beyond
+        CP      FLOOR_ROWS
+        JR      NC, All_Cast
+Cast_Height:
+        LD      HL, 0
+        ADD     HL, DE
+        JP      Cast_Row
+All_Cast:
+        LD      (Shadow_List), SP
+Shadow_Return:
+        LD      SP, 0
+        JP      Shadow_Cast
+
+;----------------------------------------------------------------
+; Draw_Child - list the cells of the wall that the child covers now or
+; covered before; a part of Make_Picture
+;
+; Each byte is the wall, less the child, plus the edge of light. The edge
+; is left out where there is glass. HL' -> numbers of the child's cells,
+; DE' -> numbers of the wall's cells, BC' = screen address.
+;----------------------------------------------------------------
+Draw_Child:
+        LD      HL, (Cells_At)
+        LD      A, (Child_Column)
+        LD      C, A
+        LD      B, CHILD_COLUMNS
+Child_Column_Loop:                      ; B = columns left, C = column
+        LD      A, C
+        CP      32
+        JR      C, On_Screen
+        LD      DE, CHILD_ROWS          ; off the screen
+        ADD     HL, DE
+        JP      Column_Done
+On_Screen:
+        LD      (Column_Left), BC
+        PUSH    HL
+        LD      HL, Glass_Columns
+        LD      E, C
+        LD      D, 0
+        ADD     HL, DE
+        LD      A, (HL)
+        LD      (Over_Glass), A
+        LD      L, C
+        LD      H, D
+        ADD     HL, HL
+        ADD     HL, HL
+        ADD     HL, DE                  ; 5 cells in a column
+        LD      DE, Wall_Index
+        ADD     HL, DE
+        EX      DE, HL
+        POP     HL
+        LD      A, C
+        ADD     A, LOW CHILD_SCREEN
+        LD      C, A
+        LD      B, HIGH CHILD_SCREEN
+        EXX
+        LD      IXL, CHILD_ROWS
+Child_Cell:
+        EXX
+        LD      A, (HL)
+        INC     HL
+        CP      0xFF                    ; not here, and not here before
+        JR      NZ, Cell_Needed
+        INC     DE
+        JP      Cell_Listed
+Cell_Needed:
+        EX      AF, AF'
+        LD      A, (DE)
+        INC     DE
+        EXX
+        LD      L, A
+        LD      H, 0
+        ADD     HL, HL
+        ADD     HL, HL
+        ADD     HL, HL
+        LD      BC, Wall_Cells + 7      ; its last line
+        ADD     HL, BC
+        EX      DE, HL
+        EX      AF, AF'
+        LD      L, A
+        LD      H, 0
+        ADD     HL, HL
+        ADD     HL, HL
+        ADD     HL, HL
+        ADD     HL, HL
+        LD      BC, Child_Cells + 15
+        ADD     HL, BC
+        LD      A, (Over_Glass)
+        OR      A
+        JR      NZ, Glass_Cell
+        MACRO   CHILD_LINE register
+        LD      A, (DE)
+        AND     (HL)                    ; less the child
+        DEC     L
+        OR      (HL)                    ; plus the edge
+        DEC     L
+        DEC     E
+        LD      register, A
+        ENDM
+        DUP     4
+        CHILD_LINE B
+        CHILD_LINE C
+        PUSH    BC
+        EDUP
+        JR      Cell_Made
+Glass_Cell:
+        DUP     4
+        LD      A, (DE)
+        AND     (HL)
+        DEC     E
+        DEC     L
+        DEC     L
+        LD      B, A
+        LD      A, (DE)
+        AND     (HL)
+        DEC     E
+        DEC     L
+        DEC     L
+        LD      C, A
+        PUSH    BC
+        EDUP
+Cell_Made:
+        EXX
+        PUSH    BC
+        EXX
+        LD      BC, Blit_Down
+        PUSH    BC
+        EXX
+Cell_Listed:
+        LD      A, C                    ; the next row of cells
+        ADD     A, 32
+        LD      C, A
+        JR      NC, Same_Third
+        LD      A, B
+        ADD     A, 8
+        LD      B, A
+Same_Third:
+        EXX
+        XOR     A
+        LD      (Over_Glass), A         ; glass only in the first row
+        DEC     IXL
+        JP      NZ, Child_Cell
+        EXX
+        LD      BC, (Column_Left)
+Column_Done:
+        INC     C
+        DEC     B
+        JP      NZ, Child_Column_Loop
+        JP      Child_Drawn
 
 ;----------------------------------------------------------------
 ; Prepare_Cells - colours of one row of 8x8 cells
@@ -1313,12 +1920,27 @@ Column_Twice:   DEFB 0
 Sun_Left:       DEFB 0
 Builds_Left:    DEFB 0                  ; rows that may still change shape
 Product:        DEFS 3                  ; 16.8
+Child_Here:     DEFB 0                  ; see Place_Child
+Child_Column:   DEFB 0                  ; of the cells drawn, may be < 0
+Cells_At:       DEFW 0                  ; numbers of this pose's cells
+Pose_At:        DEFW 0                  ; its shape, for the shadow
+Feet_X:         DEFW 0                  ; 9.7, left end of the child
+Shadow_X:       DEFW 0                  ; and of the shadow on this row
+Shadow_Step:    DEFW 0                  ; from one row to the next
+Shadow_List:    DEFW 0                  ; the one made last
+Shadow_Second:  DEFB 1                  ; which of the two that is
+Shaded_Rows:    DEFB 0                  ; floor rows in it
+Cell_Rows_Left: DEFB 0
+Shadow_Column:  DEFB 0
+Column_Left:    DEFW 0                  ; column, and how many are left
+Over_Glass:     DEFB 0
 
 ;----------------------------------------------------------------
 ; The routines the list is made of. Each starts with its data at SP.
 ;----------------------------------------------------------------
         ALIGN   256
 Multiples:      DEFS 15                 ; 0 to 4 times Length, 24 bits each
+Units:          DEFS 15                 ; the same for the shadow, 16 bits
 Blit_Entries:                           ; low bytes, by number of bytes
         DEFB    0, LOW Blit_1, LOW Blit_2, LOW Blit_3, LOW Blit_4
         DEFB    LOW Blit_5, LOW Blit_6, LOW Blit_7, LOW Blit_8
@@ -1401,24 +2023,84 @@ Blit_End:
         ALIGN   256
         INCLUDE "tables.asm"
         ASSERT  LOW Row_Data == 0
+
+;----------------------------------------------------------------
+; More routines for the lists: the child and the shadow
+;----------------------------------------------------------------
+Shadow_Entries: DEFB    LOW Shade_1, LOW Shade_2, LOW Shade_3, LOW Shade_4
+        MACRO   SHADE register
+        LD      A, (HL)
+        OR      register
+        XOR     register
+        LD      (HL), A
+        ENDM
+        MACRO   SHADE_START
+        POP     HL
+        POP     BC
+        POP     DE
+        SHADE   B
+        ENDM
+Shade_1:                                ; black out the child's shadow
+        SHADE_START
+        RET
+Shade_2:
+        SHADE_START
+        INC     L
+        SHADE   C
+        RET
+Shade_3:
+        SHADE_START
+        INC     L
+        SHADE   C
+        INC     L
+        SHADE   D
+        RET
+Shade_4:
+        SHADE_START
+        INC     L
+        SHADE   C
+        INC     L
+        SHADE   D
+        INC     L
+        SHADE   E
+        RET
+        ASSERT  HIGH $ == HIGH Shadow_Entries
+Blit_Down:                              ; one cell, eight lines
+        POP     HL
+        DUP     4
+        POP     DE
+        LD      (HL), E
+        INC     H
+        LD      (HL), D
+        INC     H
+        EDUP
+        RET
+
 Program_End:
 
 ;----------------------------------------------------------------
 ; Work space, not on the tape
 ;----------------------------------------------------------------
-        ALIGN   256
-Work_Start:
-Blank:          DEFS 256                ; a strip with no light
         ALIGN   512
+Work_Start:
 Strips:         DEFS FLOOR_ROWS * 256   ; two sets per row, each with 8
                                         ; positions of 16 bytes
-Cells_1:        DEFS 384                ; the lists, see the top
-Cells_2:        DEFS 384
-                DEFS 1536               ; with room for calls below them
-Strips_1_End:
-                DEFS 1536
+Blank:          DEFS 256                ; a strip with no light
+Cells_1:        DEFS 376                ; the lists, see the top
+Cells_2:        DEFS 376
+List_Room       EQU 854                 ; test_church.py checks that the
+Strips_1:       DEFS List_Room          ; lists and the calls below them
+Strips_1_End:                           ; never need more
+Strips_2:       DEFS List_Room
 Strips_2_End:
+                DEFS 12                 ; for an interrupt
+Shades_1:       DEFS FLOOR_ROWS * 8 + 2 ; the two lists for the shadow
+Shades_1_End:   DEFS 12
+Shades_2:       DEFS FLOOR_ROWS * 8 + 2
+Shades_2_End:
+Shadow_Notes:   DEFS FLOOR_ROWS * 2     ; columns of the shadow on screen
 Work_End:
         ASSERT  Work_End < Stack - 64
+        ASSERT  LOW Strips == 0 && LOW Blank == 0
 
         SAVEBIN "builds/ruined-church.bin", Program, Program_End - Program
